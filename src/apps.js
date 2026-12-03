@@ -1,4 +1,4 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getConnInfo } from "@hono/node-server/conninfo";
@@ -59,11 +59,7 @@ async function readBody(c, schema) {
     return { data: normalize(parsed.data) };
 }
 
-const hash = (value) => createHash("sha256").update(value).digest();
-
-export function createApps(store, { token, trustProxy = false }) {
-    if (!token) throw new Error("INTERNAL_API_TOKEN is required");
-    const secret = hash(token);
+export function createApps(store, { auth, trustProxy = false }) {
     const publicApp = new Hono();
     const internalApp = new Hono();
 
@@ -108,28 +104,22 @@ export function createApps(store, { token, trustProxy = false }) {
         return response;
     });
 
-    internalApp.use("/api/*", async (c, next) => {
-        const match = /^Bearer (.+)$/i.exec(c.req.header("authorization") ?? "");
-        if (!match || !timingSafeEqual(secret, hash(match[1]))) {
-            c.header("WWW-Authenticate", "Bearer");
-            return error(c, 401, "Invalid API token");
-        }
-        await next();
-    });
-    internalApp.use("/api/*", bodyLimit({
+    const limitBody = bodyLimit({
         maxSize: 16 * 1024,
         onError: (c) => error(c, 413, "Request body too large"),
-    }));
+    });
+    internalApp.post(auth.backchannelPath, limitBody, auth.backchannel);
+    internalApp.use("/api/*", limitBody);
 
     const links = "/api/links";
-    internalApp.get(links, async (c) => {
+    internalApp.get(links, auth.requireScope("shortlink.read"), async (c) => {
         const page = paging.safeParse(c.req.query());
         if (!page.success) return error(c, 400, "Invalid limit, offset or owner_user_id");
         const { limit, offset, owner_user_id } = page.data;
         return c.json(await store.list(limit, offset, owner_user_id));
     });
 
-    internalApp.post(links, async (c) => {
+    internalApp.post(links, auth.requireScope("shortlink.create"), async (c) => {
         const { data, response } = await readBody(c, createSchema);
         if (response) return response;
         const requested = data.code;
@@ -149,12 +139,12 @@ export function createApps(store, { token, trustProxy = false }) {
         return error(c, 503, "Could not allocate a short code, try again");
     });
 
-    internalApp.get(`${links}/:code`, async (c) => {
+    internalApp.get(`${links}/:code`, auth.requireScope("shortlink.read"), async (c) => {
         const link = await store.find(c.req.param("code"));
         return link ? c.json(link) : error(c, 404, "Short link not found");
     });
 
-    internalApp.get(`${links}/:code/visits`, async (c) => {
+    internalApp.get(`${links}/:code/visits`, auth.requireScope("shortlink.read"), async (c) => {
         const link = await store.find(c.req.param("code"));
         if (!link) return error(c, 404, "Short link not found");
         const page = paging.pick({ limit: true, offset: true }).safeParse(c.req.query());
@@ -162,14 +152,14 @@ export function createApps(store, { token, trustProxy = false }) {
         return c.json(await store.visits(link.code, page.data.limit, page.data.offset));
     });
 
-    internalApp.patch(`${links}/:code`, async (c) => {
+    internalApp.patch(`${links}/:code`, auth.requireScope("shortlink.update"), async (c) => {
         const { data, response } = await readBody(c, patchSchema);
         if (response) return response;
         const link = await store.update(c.req.param("code"), data);
         return link ? c.json(link) : error(c, 404, "Short link not found");
     });
 
-    internalApp.delete(`${links}/:code`, async (c) => {
+    internalApp.delete(`${links}/:code`, auth.requireScope("shortlink.delete"), async (c) => {
         return await store.remove(c.req.param("code"))
             ? c.json({ ok: true })
             : error(c, 404, "Short link not found");

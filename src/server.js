@@ -1,10 +1,11 @@
 import { serve } from "@hono/node-server";
 import { openDatabase, createStore } from "./database.js";
 import { createApps } from "./apps.js";
-import { shortLinks, shortVisits } from "./schema.js";
+import { authRevocations, shortLinks, shortVisits } from "./schema.js";
+import { createAuth, readAuthSettings } from "./auth.js";
+import { createRevocationStore } from "./revocations.js";
 
-const token = process.env.INTERNAL_API_TOKEN?.trim();
-if (!token) throw new Error("Set INTERNAL_API_TOKEN in the environment or .env");
+const authSettings = readAuthSettings(process.env);
 
 const retentionDays = Number(process.env.SHORT_VISIT_RETENTION_DAYS ?? 90);
 if (!Number.isSafeInteger(retentionDays) || retentionDays < 1) {
@@ -18,12 +19,14 @@ const { db, close } = openDatabase(process.env.DATABASE_URL);
 try {
     await db.select().from(shortLinks).limit(0);
     await db.select().from(shortVisits).limit(0);
+    await db.select().from(authRevocations).limit(0);
 } catch (error) {
     await close();
     throw error;
 }
 const store = createStore(db, retentionDays);
-const { publicApp, internalApp } = createApps(store, { token, trustProxy: trustProxy === "true" });
+const auth = createAuth(authSettings, createRevocationStore(db));
+const { publicApp, internalApp } = createApps(store, { auth, trustProxy: trustProxy === "true" });
 const servers = [];
 let shuttingDown = false;
 

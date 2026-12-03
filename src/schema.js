@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const foldCode = (value) => sql`lower(${value} COLLATE "C")`;
 
@@ -26,4 +26,14 @@ export const shortVisits = pgTable("short_visits", {
 }, (table) => [
     index("idx_short_visits_code_ci").on(foldCode(table.code)),
     index("idx_short_visits_visited").on(table.visited_at),
+]);
+
+export const authRevocations = pgTable("auth_revocations", {
+    kind: text().notNull(),
+    key: text().notNull(),
+    valid_after: bigint({ mode: "number" }).notNull(),
+    expires_at: bigint({ mode: "number" }),
+}, (table) => [
+    primaryKey({ columns: [table.kind, table.key] }),
+    index("idx_auth_revocations_expires").on(table.expires_at),
 ]);
