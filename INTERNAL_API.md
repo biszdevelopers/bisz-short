@@ -15,7 +15,11 @@ Register the calling backend as a confidential client in Basis Auth. Grant it th
 
 Use the OIDC authorization-code flow with PKCE, state, and nonce on behalf of the signed-in user. Register an exact redirect URI and request `resource=urn:basis:api:shortlinks` with the needed `shortlink.*` scopes, identity scopes, and `offline_access` if refresh tokens are needed. Exchange the code at `/oauth/token` using the registered confidential client's authentication and PKCE verifier. Bind the returned ID-token subject to the signed-in user. Store access and rotating refresh tokens only on the backend.
 
-Send `Authorization: Bearer <access_token>` on every link API request. The API verifies the JWT signature (`RS256`), type (`at+jwt`), issuer, audience, expiration, and the `iat`, `jti`, `scope`, and `permissions` claims. The subject must identify the user and differ from `client_id`. `gty` may be absent or identify `authorization_code` / `refresh_token`; `client_credentials` tokens are rejected. Authorization uses the space-separated `scope` claim. Grants apply across this resource. `owner_user_id` is an optional reference and list filter, with no effect on authorization.
+Send `Authorization: Bearer <access_token>` on every link API request. The API verifies the JWT signature (`RS256`), type (`at+jwt`), issuer, audience, expiration, and the `iat`, `jti`, `scope`, and `permissions` claims. Delegated tokens identify the user in `sub`, which differs from `client_id`; their `gty` may be absent or identify `authorization_code` / `refresh_token`. Machine tokens use `gty=client_credentials` and `sub=client_id`. Both token types require the route's `shortlink.*` scope. Authorization uses the space-separated `scope` claim. Grants apply across this resource. `owner_user_id` is an optional reference and list filter, with no effect on authorization.
+
+Machine consumers may request `grant_type=client_credentials` from `/oauth/token`, authenticating with HTTP Basic client credentials and providing `resource=urn:basis:api:shortlinks` and a space-separated `scope` list. These tokens undergo the same signature, audience, scope, and revocation checks as delegated tokens.
+
+The normal browser authorization session uses the portal's `/api/auth/callback/shortlinks` redirect URI. The portal redeems the code with the bisz.me manager client (`0aa972d9-c6d4-4ebb-a7bf-41a5f43d2a0b`) and its server-only secret. The short service validates the resulting delegated access token; it does not receive the manager secret or redeem browser codes.
 
 ## Endpoints
 

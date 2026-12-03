@@ -85,8 +85,17 @@ test("internal CRUD controls public redirects and visit history", async (t) => {
     assert.equal((await call(links, "GET", undefined, writer)).status, 403);
     const wrongAudience = await access(randomUUID(), allScopes, {}, "urn:other");
     assert.equal((await call(links, "GET", undefined, wrongAudience)).status, 401);
-    const userToken = await access(randomUUID(), allScopes, { gty: "client_credentials", sub: "portal" });
-    assert.equal((await call(links, "GET", undefined, userToken)).status, 401);
+    const machineToken = await access(randomUUID(), allScopes, { gty: "client_credentials", sub: "portal" });
+    assert.equal((await call(links, "GET", undefined, machineToken)).status, 200);
+    const invalidMachineToken = await access(randomUUID(), allScopes, { gty: "client_credentials" });
+    assert.equal((await call(links, "GET", undefined, invalidMachineToken)).status, 401);
+    const machineReader = await access(randomUUID(), "shortlink.read", { gty: "client_credentials", sub: "reader-client", client_id: "reader-client" });
+    assert.equal((await call(links, "GET", undefined, machineReader)).status, 200);
+    assert.equal((await call(links, "POST", { url: "https://example.com" }, machineReader)).status, 403);
+    const machineCode = "/api/links/machine-demo";
+    assert.equal((await call(links, "POST", { code: "machine-demo", url: "https://example.com" }, machineToken)).status, 201);
+    assert.equal((await call(machineCode, "PATCH", { enabled: false }, machineToken)).status, 200);
+    assert.equal((await call(machineCode, "DELETE", undefined, machineToken)).status, 200);
     const missingGrantType = await access(randomUUID(), "shortlink.read", { gty: undefined });
     assert.equal((await call(links, "GET", undefined, missingGrantType)).status, 200);
     const refreshToken = await access(randomUUID(), "shortlink.read", { gty: "refresh_token" });
@@ -151,9 +160,9 @@ test("internal CRUD controls public redirects and visit history", async (t) => {
         challenge_hash: createHmac("sha256", settings.resourceSecret).update(challenge).digest("hex"),
     });
 
-    async function revoke(validAfter, formJti = jti) {
+    async function revoke(validAfter, formJti = jti, tokenJti = jti) {
         const signed = await sign("at-revocation+jwt", {
-            access_token_jti: jti, valid_after: validAfter, access_token_expires_at: now + 300,
+            access_token_jti: tokenJti, valid_after: validAfter, access_token_expires_at: now + 300,
         });
         return callback({
             action: "revoke_access_token", jti: formJti,
@@ -176,6 +185,11 @@ test("internal CRUD controls public redirects and visit history", async (t) => {
     assert.equal((await callback({ logout_token: token })).status, 400);
     assert.equal((await callback({ logout_token: logout })).status, 204);
     assert.equal((await call(links, "GET", undefined, reader)).status, 401);
+    // User logout does not end machine grants, but signed JTI revocation does.
+    assert.equal((await call(links, "GET", undefined, machineToken)).status, 200);
+    const machineJti = (await import("jose")).decodeJwt(machineToken).jti;
+    assert.equal((await revoke(now, machineJti, machineJti)).status, 204);
+    assert.equal((await call(links, "GET", undefined, machineToken)).status, 401);
     const fresh = await access(randomUUID(), allScopes, { iat: now + 1 });
     assert.equal((await call(links, "GET", undefined, fresh)).status, 200);
 });

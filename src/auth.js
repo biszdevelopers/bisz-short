@@ -7,12 +7,14 @@ const seconds = z.int().nonnegative();
 const accessClaims = z.object({
     sub: text,
     client_id: text,
-    gty: z.enum(["authorization_code", "refresh_token"]).optional(),
+    gty: z.enum(["authorization_code", "refresh_token", "client_credentials"]).optional(),
     scope: z.string(),
     permissions: z.array(z.string()),
     jti: text,
     iat: seconds,
-}).refine(({ sub, client_id }) => sub !== client_id);
+}).refine(({ sub, client_id, gty }) =>
+    gty === "client_credentials" ? sub === client_id : sub !== client_id,
+);
 const logoutEvent = "http://schemas.openid.net/event/backchannel-logout";
 const logoutClaims = z.object({
     sub: text,

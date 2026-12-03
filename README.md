@@ -1,6 +1,6 @@
 # bisz-short
 
-Standalone short-link backend. The public listener on **6767** serves `GET /:code` (for example, `http://localhost:6767/demo`). The management API listens only on **127.0.0.1:6768** and requires a Basis Auth delegated user access token.
+Standalone short-link backend. The public listener on **6767** serves `GET /:code` (for example, `http://localhost:6767/demo`). The management API listens only on **127.0.0.1:6768** and accepts Basis Auth delegated user and machine-to-machine access tokens.
 
 ## Run
 
@@ -17,7 +17,7 @@ The public listener binds to all interfaces by default. Set `PUBLIC_HOST` to cha
 
 See the [internal API specification](INTERNAL_API.md) for the full consumer and backchannel contract.
 
-Register `urn:basis:api:shortlinks` as a resource in Basis Auth. Register each consumer (such as bisz-portal) as a confidential OIDC client with an exact redirect URI, authorization-code and refresh-token grants, and the needed `shortlink.*` scopes. Obtain a user-delegated access token through authorization code + PKCE with `resource=urn:basis:api:shortlinks`. Request `offline_access` for rotating refresh tokens. Machine-to-machine tokens are rejected.
+Register `urn:basis:api:shortlinks` as a resource in Basis Auth. Register each consumer (such as bisz-portal) as a confidential OIDC client with an exact redirect URI, authorization-code and refresh-token grants, and the needed `shortlink.*` scopes. Obtain a user-delegated access token through authorization code + PKCE with `resource=urn:basis:api:shortlinks`. The normal browser flow redirects the authorization session to the portal callback, where the portal redeems the code using the bisz.me manager client credentials. Request `offline_access` for rotating refresh tokens. For machine-to-machine consumers, request `grant_type=client_credentials` at `/oauth/token` with HTTP Basic client authentication, the same resource, and the required `shortlink.create`, `shortlink.read`, `shortlink.update`, or `shortlink.delete` scopes. Both grant types use the same per-operation scope checks.
 
 Send `Authorization: Bearer <access_token>` with each request and `Content-Type: application/json` with JSON bodies. Missing, invalid, or revoked access tokens return 401. A valid token missing the route's scope returns 403.
 
